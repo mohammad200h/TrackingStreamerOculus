@@ -1,0 +1,11 @@
+geometry_msgs/Pose pinky_middle
+geometry_msgs/Pose pinky_tip
+geometry_msgs/Pose thumb_middle
+geometry_msgs/Pose thumb_tip
+geometry_msgs/Pose index_middle
+geometry_msgs/Pose index_tip
+geometry_msgs/Pose ring_middle
+geometry_msgs/Pose ring_tip
+geometry_msgs/Pose middle_middle
+geometry_msgs/Pose middle_tip
+geometry_msgs/Pose palm
