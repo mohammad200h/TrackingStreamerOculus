@@ -15,6 +15,13 @@ public class VisionProFormatTracking : MonoBehaviour
     public const int FingerCompatCount = 25;
 
     [Header("UDP")]
+    [Tooltip("When enabled, PC sends a subscribe packet to subscribePort; Quest streams to the PC address from that packet. No PC IP in Unity.")]
+    public bool useSubscribeMode = true;
+    [Tooltip("Quest listens here for subscribe packets from Python (matches quest_subscribe_port).")]
+    public int subscribePort = 5007;
+    [Tooltip("Port on the subscriber (PC) where tracking JSON is sent.")]
+    public int streamPort = 5006;
+    [Tooltip("Legacy fixed destination when useSubscribeMode is false.")]
     public string host = "127.0.0.1";
     public int port = 5006;
 
@@ -39,6 +46,7 @@ public class VisionProFormatTracking : MonoBehaviour
     static readonly Matrix4x4 HeadFixRotXNeg90 = Matrix4x4.Rotate(Quaternion.Euler(-90f, 0f, 0f));
 
     UdpClient _udp;
+    UdpClient _listenUdp;
     IPEndPoint _remote;
     readonly Mat4Flat[] _leftArmScratch = new Mat4Flat[JointCount];
     readonly Mat4Flat[] _rightArmScratch = new Mat4Flat[JointCount];
@@ -55,7 +63,19 @@ public class VisionProFormatTracking : MonoBehaviour
     void Start()
     {
         _udp = new UdpClient();
-        _remote = new IPEndPoint(IPAddress.Parse(host), port);
+        if (useSubscribeMode)
+        {
+            _listenUdp = new UdpClient(subscribePort);
+            _remote = null;
+            if (drawDebug)
+                Debug.Log($"VisionProFormatTracking: subscribe mode, listening on UDP {subscribePort}, streaming to subscriber port {streamPort}");
+        }
+        else
+        {
+            _remote = new IPEndPoint(IPAddress.Parse(host), port);
+            if (drawDebug)
+                Debug.Log($"VisionProFormatTracking: fixed host {host}:{port}");
+        }
 
         if (headTransform == null)
         {
@@ -67,13 +87,43 @@ public class VisionProFormatTracking : MonoBehaviour
 
     void OnDestroy()
     {
+        _listenUdp?.Close();
+        _listenUdp?.Dispose();
         _udp?.Close();
         _udp?.Dispose();
     }
 
     void Update()
     {
+        if (useSubscribeMode)
+            PollSubscribe();
+        if (_remote == null)
+            return;
         Publish(BuildPacket());
+    }
+
+    void PollSubscribe()
+    {
+        if (_listenUdp == null)
+            return;
+        try
+        {
+            while (_listenUdp.Available > 0)
+            {
+                IPEndPoint from = new IPEndPoint(IPAddress.Any, 0);
+                var data = _listenUdp.Receive(ref from);
+                if (data == null || data.Length == 0)
+                    continue;
+                _remote = new IPEndPoint(from.Address, streamPort);
+                if (drawDebug)
+                    Debug.Log($"VisionProFormatTracking: subscriber {from.Address} -> stream port {streamPort}");
+            }
+        }
+        catch (Exception e)
+        {
+            if (drawDebug)
+                Debug.LogWarning($"VisionProFormatTracking subscribe recv failed: {e.Message}");
+        }
     }
 
     VisionProTrackingUdpPacket BuildPacket()

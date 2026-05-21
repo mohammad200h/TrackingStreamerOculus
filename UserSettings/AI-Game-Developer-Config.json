@@ -451,5 +451,5 @@
   "timeoutMs": 10000,
   "keepConnected": true,
   "generateSkillFiles": false,
-  "skillsPath": "C:\\Users\\Moham\\Documents\\Unity_Projects\\TrackingStreamerOculus\\.cursor\\skills"
+  "skillsPath": "C:\\Users\\Moham\\Documents\\Unity_Projects\\TrackingStreamerOculus-main\\.cursor\\skills"
 }

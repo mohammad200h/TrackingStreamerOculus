@@ -1,14 +1,11 @@
 """
 Receive Quest UDP tracking in VisionProTeleop / avp_stream layout.
 
-Usage:
-    pip install numpy
-    python quest_streamer.py --port 5006
+Subscribe mode (Quest IP only in Python):
+    python quest_streamer.py --quest-ip 192.168.2.48 --port 5006
 
     from quest_streamer import QuestVisionProStreamer
-    s = QuestVisionProStreamer(port=5006)
-    data = s.get_latest()
-    print(data.right.indexTip[:3, 3])
+    s = QuestVisionProStreamer(quest_ip="192.168.2.48", port=5006)
 """
 
 from __future__ import annotations
@@ -207,21 +204,63 @@ class TrackingData:
         return self._raw.keys()
 
 
+SUBSCRIBE_PAYLOAD = b"avp_subscribe_v1"
+DEFAULT_QUEST_SUBSCRIBE_PORT = 5007
+
+
+def _send_subscribe(quest_ip: str, quest_subscribe_port: int) -> None:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.sendto(SUBSCRIBE_PAYLOAD, (quest_ip, quest_subscribe_port))
+    finally:
+        sock.close()
+
+
 class QuestVisionProStreamer:
     """Drop-in style receiver for Quest UDP avp_tracking_v1 packets."""
 
-    def __init__(self, host: str = "0.0.0.0", port: int = 5006, buffer_size: int = 65535):
+    def __init__(
+        self,
+        host: str = "0.0.0.0",
+        port: int = 5006,
+        quest_ip: Optional[str] = None,
+        quest_subscribe_port: int = DEFAULT_QUEST_SUBSCRIBE_PORT,
+        resubscribe_interval_sec: float = 2.0,
+        buffer_size: int = 65535,
+    ):
         self.host = host
         self.port = port
+        self.quest_ip = quest_ip
+        self.quest_subscribe_port = quest_subscribe_port
         self._lock = threading.Lock()
         self._latest_raw: Optional[Dict[str, Any]] = None
         self._latest: Optional[TrackingData] = None
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._recv_loop, args=(buffer_size,), daemon=True)
+        self._resub_thread: Optional[threading.Thread] = None
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._sock.bind((host, port))
+        if quest_ip:
+            _send_subscribe(quest_ip, quest_subscribe_port)
+            if resubscribe_interval_sec > 0:
+                self._resub_thread = threading.Thread(
+                    target=self._resubscribe_loop,
+                    args=(quest_ip, quest_subscribe_port, resubscribe_interval_sec),
+                    daemon=True,
+                )
+                self._resub_thread.start()
         self._thread.start()
+
+    def _resubscribe_loop(self, quest_ip: str, quest_subscribe_port: int, interval: float) -> None:
+        while not self._stop.is_set():
+            self._stop.wait(interval)
+            if self._stop.is_set():
+                break
+            try:
+                _send_subscribe(quest_ip, quest_subscribe_port)
+            except OSError:
+                pass
 
     def _recv_loop(self, buffer_size: int) -> None:
         while not self._stop.is_set():
@@ -260,10 +299,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Print Quest VisionPro-format tracking")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=5006)
+    parser.add_argument("--quest-ip", default=None, help="Quest IP; sends subscribe so Quest streams to this PC")
+    parser.add_argument("--quest-subscribe-port", type=int, default=DEFAULT_QUEST_SUBSCRIBE_PORT)
     args = parser.parse_args()
 
-    streamer = QuestVisionProStreamer(host=args.host, port=args.port)
-    print(f"Listening on {args.host}:{args.port} (Ctrl+C to stop)")
+    streamer = QuestVisionProStreamer(
+        host=args.host,
+        port=args.port,
+        quest_ip=args.quest_ip,
+        quest_subscribe_port=args.quest_subscribe_port,
+    )
+    if args.quest_ip:
+        print(f"Subscribed to Quest {args.quest_ip}:{args.quest_subscribe_port}, listening on {args.host}:{args.port}")
+    else:
+        print(f"Listening on {args.host}:{args.port} (set --quest-ip for subscribe mode)")
     try:
         while True:
             data = streamer.get_latest()

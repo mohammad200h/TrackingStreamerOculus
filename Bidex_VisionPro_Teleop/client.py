@@ -9,11 +9,9 @@ Usage:
     python client.py
     python client.py --port 5006
 
-In avp_leap.py replace:
-    self.vps = VisionProStreamer(ip=AVP_IP, record=True)
-with:
-    from client import QuestHeadsetStreamer
-    self.vps = QuestHeadsetStreamer(port=5006)
+In avp_leap.py:
+    QUEST_IP = "192.168.x.x"  # Quest Wi-Fi IP
+    self.vps = QuestHeadsetStreamer(quest_ip=QUEST_IP, port=5006)
 """
 
 from __future__ import annotations
@@ -29,9 +27,13 @@ _BIDEX_DIR = Path(__file__).resolve().parent
 if str(_BIDEX_DIR) not in sys.path:
     sys.path.insert(0, str(_BIDEX_DIR))
 
-from quest_streamer import QuestVisionProStreamer, TrackingData  # noqa: E402
+from quest_streamer import (  # noqa: E402
+    DEFAULT_QUEST_SUBSCRIBE_PORT,
+    QuestVisionProStreamer,
+    TrackingData,
+)
 
-# Default UDP port (VisionProFormatTracking.cs)
+# Default UDP port (VisionProFormatTracking.cs streamPort)
 QUEST_UDP_PORT = 5006
 
 
@@ -44,10 +46,22 @@ class QuestHeadsetStreamer:
       - get_latest(): TrackingData wrapper (attribute + dict access)
     """
 
-    def __init__(self, host: str = "0.0.0.0", port: int = QUEST_UDP_PORT):
+    def __init__(
+        self,
+        host: str = "0.0.0.0",
+        port: int = QUEST_UDP_PORT,
+        quest_ip: Optional[str] = None,
+        quest_subscribe_port: int = DEFAULT_QUEST_SUBSCRIBE_PORT,
+    ):
         self.host = host
         self.port = port
-        self._streamer = QuestVisionProStreamer(host=host, port=port)
+        self.quest_ip = quest_ip
+        self._streamer = QuestVisionProStreamer(
+            host=host,
+            port=port,
+            quest_ip=quest_ip,
+            quest_subscribe_port=quest_subscribe_port,
+        )
 
     @property
     def latest(self) -> Optional[Dict[str, Any]]:
@@ -73,9 +87,9 @@ class QuestHeadsetStreamer:
             "Checklist:\n"
             "  1. Unity is in Play mode (or Quest app is running)\n"
             "  2. VisionProFormatTracking is on the scene and enabled\n"
-            "  3. Editor/same PC: Unity Host = 127.0.0.1 | Quest device: Unity Host = this PC's LAN IP\n"
-            "  4. Unity Port = 5006 (matches this client)\n"
-            "  5. Windows firewall allows UDP 5006"
+            "  3. Subscribe mode: set QUEST_IP in avp_leap.py; Unity useSubscribeMode + subscribePort 5007\n"
+            "  4. Unity streamPort = 5006 (matches this client)\n"
+            "  5. Windows firewall allows UDP 5006 and 5007"
         )
 
     def close(self) -> None:
@@ -99,12 +113,22 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Subscribe to Quest headset tracking (UDP)")
     parser.add_argument("--host", default="0.0.0.0", help="Bind address (0.0.0.0 = all interfaces)")
     parser.add_argument("--port", type=int, default=QUEST_UDP_PORT)
+    parser.add_argument("--quest-ip", default=None, help="Quest Wi-Fi IP (subscribe mode)")
+    parser.add_argument("--quest-subscribe-port", type=int, default=DEFAULT_QUEST_SUBSCRIBE_PORT)
     parser.add_argument("--rate", type=float, default=30.0, help="Print rate (Hz)")
     parser.add_argument("--wait", type=float, default=30.0, help="Seconds to wait for first packet (0 = wait forever)")
     args = parser.parse_args()
 
-    streamer = QuestHeadsetStreamer(host=args.host, port=args.port)
-    print(f"Listening for Quest tracking on {args.host}:{args.port} ...")
+    streamer = QuestHeadsetStreamer(
+        host=args.host,
+        port=args.port,
+        quest_ip=args.quest_ip,
+        quest_subscribe_port=args.quest_subscribe_port,
+    )
+    if args.quest_ip:
+        print(f"Subscribed to Quest {args.quest_ip}:{args.quest_subscribe_port}, listening on {args.host}:{args.port} ...")
+    else:
+        print(f"Listening for Quest tracking on {args.host}:{args.port} (pass --quest-ip for subscribe mode) ...")
     print("Start Unity Play mode (or Quest app) now.")
     try:
         if args.wait == 0:
